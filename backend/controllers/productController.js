@@ -303,6 +303,40 @@ const updateProduct = async (req, res) => {
   });
 };
 
+// Single product
+const getSingleProduct = async (req, res) => {
+  try {
+    let { slug } = req.params;
+
+    if (!slug) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid Data",
+      });
+    }
+
+    let singleProduct = await Product.findOne({ slug });
+
+    if (!singleProduct) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Single Product",
+      data: singleProduct,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: `Internal server error : ${error.message}`,
+    });
+  }
+};
+
 module.exports = {
   createProduct,
   allProducts,
@@ -312,4 +346,5 @@ module.exports = {
   ownerWiseProduct,
   bulkProductUpload,
   updateProduct,
+  getSingleProduct,
 };

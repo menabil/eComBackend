@@ -1,6 +1,8 @@
 require("node:dns").setServers(["1.1.1.1", "8.8.8.8"]);
 require("dotenv").config();
 const express = require("express");
+const cors = require("cors");
+const { swaggerUI, specs } = require("./config/swagger");
 const authRouter = require("./routes/authRoute");
 const userRouter = require("./routes/userRouter");
 const adminRouter = require("./routes/adminRouter");
@@ -14,6 +16,9 @@ const {
 const app = express();
 
 app.use(express.json());
+app.use(cors());
+app.use("/uploads", express.static("uploads"));
+app.use("/api-docs", swaggerUI.serve, swaggerUI.setup(specs));
 mongoDBConfig();
 
 app.use("/api/v1/auth", authRouter);

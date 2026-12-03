@@ -8,6 +8,7 @@ const {
   deleteUser,
   categoryUpdate,
   deleteCategory,
+  categoryStatus,
 } = require("../controllers/adminController");
 const router = express.Router();
 
