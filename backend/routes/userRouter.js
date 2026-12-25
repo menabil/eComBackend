@@ -1,18 +1,6 @@
 const express = require("express");
-const {
-  userController,
-  updateprofileController,
-} = require("../controllers/userController");
-const {
-  getSingleProduct,
-  allProducts,
-} = require("../controllers/productController");
-const {
-  getAllOwnerWiseSubCategory,
-  getAllCategoryWiseSubCategory,
-  getAllSubCategory,
-  getAllCategory,
-} = require("../controllers/vendorController");
+const { userController } = require("../controllers/userController");
+const { getSingleProduct } = require("../controllers/productController");
 const {
   createCart,
   increDecre,
@@ -20,9 +8,20 @@ const {
 } = require("../controllers/cartController");
 const {
   paymentController,
-  paymentVerifyController,
+  paymentVerify,
+  reOrder,
+  retryPayment,
 } = require("../controllers/paymentController");
-const { userMiddleware } = require("../middlewares/roleMiddleware");
+const {
+  ratingController,
+  deleteReviewImages,
+} = require("../controllers/ratingController");
+const {
+  addToWishlist,
+  getWishlist,
+  removeFromWishlist,
+} = require("../controllers/wishlistController");
+const upload = require("../utils/imageStorage");
 const router = express.Router();
 
 /**
@@ -35,56 +34,14 @@ const router = express.Router();
 /**
  * @swagger
  * /api/v1/user/all/user:
- *   post:
- *     summary: update user profile
+ *   get:
+ *     summary: user endpoint
  *     tags: [User]
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             properties:
- *               fullName:
- *                 type: string
  *     responses:
  *       200:
  *         description: success
  */
 router.get("/all/user", userController);
-
-/**
- * @swagger
- * /api/v1/user/updateprofile:
- *   post:
- *     summary: update user profile
- *     tags: [User]
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             properties:
- *               fullName:
- *                 type: string
- *     responses:
- *       200:
- *         description: success
- */
-router.post("/updateprofile", userMiddleware, updateprofileController);
-
-/**
- * @swagger
- * /api/v1/user/allproducts:
- *   get:
- *     summary: get all products
- *     tags: [User]
- *     responses:
- *       200:
- *         description: success
- */
-router.get("/allproducts", allProducts);
 
 /**
  * @swagger
@@ -103,66 +60,6 @@ router.get("/allproducts", allProducts);
  *         description: success
  */
 router.get("/single/product/:slug", getSingleProduct);
-
-/**
- * @swagger
- * /api/v1/user/allcategories:
- *   get:
- *     summary: get all categories
- *     tags: [User]
- *     responses:
- *       200:
- *         description: success
- */
-router.get("/allcategories", getAllCategory);
-
-/**
- * @swagger
- * /api/v1/user/allsubcategories:
- *   get:
- *     summary: get all subcategories
- *     tags: [User]
- *     responses:
- *       200:
- *         description: success
- */
-router.get("/allsubcategories", getAllSubCategory);
-
-/**
- * @swagger
- * /api/v1/user/category/{id}/subcategory:
- *   get:
- *     summary: get subcategories by category id
- *     tags: [User]
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *     responses:
- *       200:
- *         description: success
- */
-router.get("/category/:id/subcategory", getAllCategoryWiseSubCategory);
-
-/**
- * @swagger
- * /api/v1/user/user/{id}/category:
- *   get:
- *     summary: get categories by owner id
- *     tags: [User]
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *     responses:
- *       200:
- *         description: success
- */
-router.get("/user/:id/category", getAllOwnerWiseSubCategory);
 
 /**
  * @swagger
@@ -185,15 +82,15 @@ router.get("/user/:id/category", getAllOwnerWiseSubCategory);
  *                 type: string
  *     responses:
  *       201:
- *         description: product added to cart successfully
+ *         description: cart added
  */
-router.post("/create/cart", userMiddleware, createCart);
+router.post("/create/cart", createCart);
 
 /**
  * @swagger
  * /api/v1/user/cart/incredecre:
  *   post:
- *     summary: increment or decrement cart item quantity
+ *     summary: increment or decrement cart quantity
  *     tags: [User]
  *     requestBody:
  *       required: true
@@ -206,38 +103,34 @@ router.post("/create/cart", userMiddleware, createCart);
  *                 type: string
  *               quantity:
  *                 type: number
+ *               owner:
+ *                 type: string
  *               type:
  *                 type: string
  *                 enum: [plus, minus]
  *     responses:
  *       200:
- *         description: cart updated successfully
+ *         description: cart updated
  */
-router.post("/cart/incredecre", userMiddleware, increDecre);
+router.post("/cart/incredecre", increDecre);
 
 /**
  * @swagger
- * /api/v1/user/get/cart/{owner}:
+ * /api/v1/user/get/cart:
  *   get:
- *     summary: get user cart by owner id
+ *     summary: get user cart
  *     tags: [User]
- *     parameters:
- *       - in: path
- *         name: owner
- *         required: true
- *         schema:
- *           type: string
  *     responses:
  *       200:
- *         description: cart fetched successfully
+ *         description: success
  */
-router.get("/get/cart/:owner", userMiddleware, getCart);
+router.get("/get/cart", getCart);
 
 /**
  * @swagger
  * /api/v1/user/payment:
  *   post:
- *     summary: initiate payment
+ *     summary: initialize payment with aamarPay
  *     tags: [User]
  *     requestBody:
  *       required: true
@@ -246,6 +139,10 @@ router.get("/get/cart/:owner", userMiddleware, getCart);
  *           schema:
  *             type: object
  *             properties:
+ *               owner:
+ *                 type: string
+ *               coupon:
+ *                 type: string
  *               desc:
  *                 type: string
  *               cus_name:
@@ -253,6 +150,8 @@ router.get("/get/cart/:owner", userMiddleware, getCart);
  *               cus_email:
  *                 type: string
  *               cus_add1:
+ *                 type: string
+ *               cus_add2:
  *                 type: string
  *               cus_city:
  *                 type: string
@@ -262,25 +161,42 @@ router.get("/get/cart/:owner", userMiddleware, getCart);
  *                 type: string
  *               cus_phone:
  *                 type: string
- *               owner:
- *                 type: string
- *               coupon:
- *                 type: string
  *     responses:
  *       200:
- *         description: payment initiation response
+ *         description: payment initialized
  */
-router.post("/payment", userMiddleware, paymentController);
+router.post("/payment", paymentController);
 
 /**
  * @swagger
- * /api/v1/user/payment/verify/{tran_id}/{owner}:
+ * /api/v1/user/reorder:
+ *   post:
+ *     summary: reorder items from a previous order
+ *     tags: [User]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               orderId:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: items added to cart
+ */
+router.post("/reorder", reOrder);
+
+/**
+ * @swagger
+ * /api/v1/user/payment/verify/{id}/{owner}:
  *   get:
- *     summary: verify payment transaction
+ *     summary: verify payment transaction status
  *     tags: [User]
  *     parameters:
  *       - in: path
- *         name: tran_id
+ *         name: id
  *         required: true
  *         schema:
  *           type: string
@@ -291,8 +207,182 @@ router.post("/payment", userMiddleware, paymentController);
  *           type: string
  *     responses:
  *       200:
- *         description: payment verification result
+ *         description: payment verified
  */
-router.get("/payment/verify/:tran_id/:owner", paymentVerifyController);
+router.get("/payment/verify/:id/:owner", paymentVerify);
+
+/**
+ * @swagger
+ * /api/v1/user/rating:
+ *   post:
+ *     summary: submit a product review and rating
+ *     tags: [User]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               user:
+ *                 type: string
+ *               productId:
+ *                 type: string
+ *               rating:
+ *                 type: number
+ *               comment:
+ *                 type: string
+ *               photo:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                   format: binary
+ *     responses:
+ *       201:
+ *         description: review submitted
+ */
+router.post("/rating", upload.array("photo"), ratingController);
+
+/**
+ * @swagger
+ * /api/v1/user/rating/{id}/images:
+ *   delete:
+ *     summary: delete multiple images from a review
+ *     tags: [User]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               user:
+ *                 type: string
+ *               deleteImages:
+ *                 type: array
+ *                 items:
+ *                   type: number
+ *     responses:
+ *       200:
+ *         description: review images deleted
+ */
+router.delete("/rating/:id/images", deleteReviewImages);
+
+/**
+ * @swagger
+ * /api/v1/user/payment/retry/{orderId}:
+ *   post:
+ *     summary: retry payment for a failed order
+ *     tags: [User]
+ *     parameters:
+ *       - in: path
+ *         name: orderId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               owner:
+ *                 type: string
+ *               cus_name:
+ *                 type: string
+ *               cus_email:
+ *                 type: string
+ *               cus_add1:
+ *                 type: string
+ *               cus_add2:
+ *                 type: string
+ *               cus_city:
+ *                 type: string
+ *               cus_state:
+ *                 type: string
+ *               cus_postcode:
+ *                 type: string
+ *               cus_phone:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: payment retry initialized
+ */
+router.post("/payment/retry/:orderId", retryPayment);
+
+/**
+ * @swagger
+ * /api/v1/user/wishlist:
+ *   post:
+ *     summary: add product to wishlist
+ *     tags: [User]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               owner:
+ *                 type: string
+ *               productId:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: added to wishlist
+ */
+router.post("/wishlist", addToWishlist);
+
+/**
+ * @swagger
+ * /api/v1/user/wishlist:
+ *   get:
+ *     summary: get user wishlist
+ *     tags: [User]
+ *     parameters:
+ *       - in: query
+ *         name: owner
+ *         required: false
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: success
+ */
+router.get("/wishlist", getWishlist);
+
+/**
+ * @swagger
+ * /api/v1/user/wishlist/{productId}:
+ *   delete:
+ *     summary: remove product from wishlist
+ *     tags: [User]
+ *     parameters:
+ *       - in: path
+ *         name: productId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               owner:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: removed from wishlist
+ */
+router.delete("/wishlist/:productId", removeFromWishlist);
 
 module.exports = router;

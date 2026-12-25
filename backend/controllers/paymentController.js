@@ -1,200 +1,303 @@
-const axios = require('axios')
-let Cart = require('../models/cartSchema')
-let Coupon = require('../models/couponSchema')
-let Order = require('../models/orderSchema')
-let makePaymentPayload = require('../utils/paymentPayload')
+const axios = require("axios");
+const Cart = require("../models/cartSchema");
+const Coupon = require("../models/couponSchema");
+const Order = require("../models/orderSchema");
+const Product = require("../models/productSchema");
 
-// create payment
-const paymentController = async (req, res) => {
-    try {
-        let { desc, cus_name, cus_email, cus_add1, cus_add2, cus_city, cus_state, cus_postcode, cus_phone, coupon } = req.body
+// Create Payment
+let paymentController = async (req, res) => {
+  let {
+    desc,
+    cus_name,
+    cus_email,
+    cus_add1,
+    cus_add2,
+    cus_city,
+    cus_state,
+    cus_postcode,
+    cus_phone,
+    owner,
+    coupon,
+  } = req.body;
 
-        if (!desc || !cus_name || !cus_email || !cus_add1 || !cus_city || !cus_state || !cus_postcode || !cus_phone || !owner) {
-            return res.status(400).json({
-                success: false,
-                message: "Please fill all the required fields"
-            })
-        }
+  let findCart = await Cart.find({ owner: owner }).populate("productId").lean();
+  if (!findCart.length) {
+    return res.status(400).json({
+      success: false,
+      message: "Cart is empty",
+    });
+  }
 
-        let findCart = await Cart.find({ owner }).populate('productId').lean()
+  let total = 0;
 
-        if (!findCart || findCart.length == 0) {
-            return res.status(400).json({
-                success: false,
-                message: "Cart is empty"
-            })
-        }
+  findCart.map((item) => {
+    let price = Number(item.productId.price) || 0;
+    let discountPrice = Number(item.productId.discountPrice) || 0;
 
-        let total = 0
-
-        // calculate total after product discount
-        findCart.map((item) => {
-            if (!item.productId) return
-            let { price, discountPrice, discountType } = item.productId
-            let unitPrice = price
-            if (discountType == "percent") {
-                unitPrice = price - (price * discountPrice) / 100
-            } else if (discountType == "fixed") {
-                unitPrice = price - discountPrice
-            }
-            total += unitPrice * item.quantity
-        })
-
-        // apply coupon if provided
-        if (coupon) {
-            let existingCoupon = await Coupon.findOne({ code: coupon })
-
-            if (!existingCoupon) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Invalid coupon code"
-                })
-            }
-
-            if (total < existingCoupon.minimumAmount) {
-                return res.status(400).json({
-                    success: false,
-                    message: `Please add at least ${existingCoupon.minimumAmount} taka to use this coupon.`
-                })
-            }
-
-            if (existingCoupon.couponType == "percent") {
-                let afterTotal = (total * existingCoupon.couponAmount) / 100
-                total = total - afterTotal
-            } else if (existingCoupon.couponType == "fixed") {
-                total = total - existingCoupon.couponAmount
-            }
-        }
-
-        let tran_id = `eco_${Date.now()}`
-
-        const payload = makePaymentPayload({
-            tran_id,
-            total,
-            desc,
-            cus_name,
-            cus_email,
-            cus_add1,
-            cus_add2,
-            cus_city,
-            cus_state,
-            cus_postcode,
-            cus_phone
-        });
-
-        const response = await fetch("https://sandbox.aamarpay.com/jsonpost.php", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify(payload),
-        });
-
-        if (!response.ok) {
-            const errorText = await response.text();
-            throw new Error(`aamarPay HTTP ${response.status}: ${errorText}`);
-        }
-
-        const data = await response.json();
-
-        if (data.result !== "true" && !data.payment_url) {
-            return res.status(400).json({
-                success: false,
-                message: "Payment initiation rejected by gateway",
-                details: data,
-            });
-        }
-
-        let saveOrder = new Order({
-            tran_id: tran_id,
-            owner: owner,
-            amount: total,
-            coupon: coupon,
-            desc: desc,
-            products: findCart
-        })
-
-        await saveOrder.save()
-
-        return res.status(200).json({
-            success: true,
-            payment_url: data.payment_url,
-            data,
-        });
-    } catch (error) {
-        console.error("aamarPay error:", error.message);
-
-        return res.status(500).json({
-            success: false,
-            message: "Internal server error while initiating payment",
-            error: error.message,
-        });
+    if (item.productId.discountType === "percent") {
+      let discountAmount = (price * discountPrice) / 100;
+      total += (price - discountAmount) * item.quantity;
+    } else {
+      total += (price - discountPrice) * item.quantity;
     }
-}
+  });
 
-// verify payment
-const paymentVerifyController = async (req, res) => {
-    try {
-        let { tran_id } = req.params
-        let owner = req.params.owner || (req.user ? req.user._id : null)
-
-        if (!tran_id || !owner) {
-            return res.status(400).json({
-                success: false,
-                message: "Please provide both tran_id and owner"
-            })
-        }
-
-        let store_id = process.env.AAMARPAY_STORE_ID || "aamarpaytest"
-        let signature_key = process.env.AAMARPAY_SIGNATURE_KEY || "dbb74894e82415a2f7ff0ec3a97e4183"
-
-        // check transaction status
-        const response = await axios.get(
-            `https://sandbox.aamarpay.com/api/v1/trxcheck/request.php?request_id=${tran_id}&store_id=${store_id}&signature_key=${signature_key}&type=json`,
-            {
-                headers: {
-                    "Content-Type": "application/json",
-                },
-            }
-        )
-
-        // update order status if failed
-        if (response.data.pay_status == "Failed") {
-            await Order.findOneAndUpdate(
-                { tran_id: tran_id },
-                { status: "failed" }
-            )
-            return res.status(400).json({
-                success: false,
-                message: "Payment failed"
-            })
-        }
-
-        // update order status and clear cart if successful
-        if (response.data.pay_status == "Successful") {
-            let data = await Order.findOneAndUpdate({ tran_id: tran_id },{ status: "paid" },{ new: true })
-
-            if (data) {
-                await Cart.deleteMany({ owner: owner })
-            }
-
-            return res.status(200).json({
-                success: true,
-                message: "Payment Paid",
-                order: data
-            })
-        }
-
-        return res.status(400).json({
-            success: false,
-            message: `Unhandled payment status: ${response.data.pay_status}`
-        })
-    } catch (error) {
-        return res.status(500).json({
-            success: false,
-            message: `server error: ${error.message}`
-        })
+  if (coupon) {
+    let existingCoupon = await Coupon.findOne({ code: coupon });
+    if (!existingCoupon) {
+      return res.status(404).json({
+        success: false,
+        message: "Coupon not found",
+      });
     }
-}
 
-module.exports = { paymentController, paymentVerifyController }
+    if (total < existingCoupon.minimumAmount) {
+      return res.status(400).json({
+        success: false,
+        message: "Please add more amount",
+      });
+    }
+
+    if (existingCoupon.couponType === "percent") {
+      let afterDiscount = (total * existingCoupon.couponAmount) / 100;
+      total = total - afterDiscount;
+    } else {
+      total = total - existingCoupon.couponAmount;
+    }
+  }
+
+  const tran_id = `${Date.now()}`;
+
+  try {
+    const paymentData = {
+      store_id: process.env.AAMARPAY_STORE_ID || "aamarpaytest",
+      tran_id: tran_id,
+      success_url:
+        process.env.AAMARPAY_SUCCESS_URL ||
+        "http://www.merchantdomain.com/successpage.html",
+      fail_url:
+        process.env.AAMARPAY_FAIL_URL ||
+        "http://www.merchantdomain.com/failedpage.html",
+      cancel_url:
+        process.env.AAMARPAY_CANCEL_URL ||
+        "http://www.merchantdomain.com/cancelpage.html",
+      amount: total,
+      currency: "BDT",
+      signature_key:
+        process.env.AAMARPAY_SIGNATURE_KEY ||
+        "dbb74894e82415a2f7ff0ec3a97e4183",
+      desc: desc,
+      cus_name: cus_name,
+      cus_email: cus_email,
+      cus_add1: cus_add1,
+      cus_add2: cus_add2,
+      cus_city: cus_city,
+      cus_state: cus_state,
+      cus_postcode: cus_postcode,
+      cus_country: "Bangladesh",
+      cus_phone: cus_phone,
+      type: "json",
+    };
+
+    const response = await axios.post(
+      "https://sandbox.aamarpay.com/jsonpost.php",
+      paymentData,
+      {
+        headers: {
+          "Content-Type": "application/json",
+        },
+      },
+    );
+
+    let order = new Order({
+      tran_id: tran_id,
+      owner: owner,
+      amount: total,
+      coupon: coupon,
+      desc: desc,
+      products: findCart,
+      status: "PENDING",
+    });
+
+    await order.save();
+
+    return res.status(200).json(response.data);
+  } catch (error) {
+    console.error("Payment Error:", error.response?.data || error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Payment initialization failed",
+      error: error.response?.data || error.message,
+    });
+  }
+};
+
+// Verify Payment
+let paymentVerify = async (req, res) => {
+  let { id, owner } = req.params;
+  let storeId = process.env.AAMARPAY_STORE_ID || "aamarpaytest";
+  let signatureKey =
+    process.env.AAMARPAY_SIGNATURE_KEY || "dbb74894e82415a2f7ff0ec3a97e4183";
+
+  const response = await axios.get(
+    `https://sandbox.aamarpay.com/api/v1/trxcheck/request.php?request_id=${id}&store_id=${storeId}&signature_key=${signatureKey}&type=json`,
+    {
+      headers: {
+        "Content-Type": "application/json",
+      },
+    },
+  );
+
+  if (response.data.pay_status === "Successful") {
+    await Order.findOneAndUpdate({ tran_id: id }, { status: "PAID" });
+    await Cart.deleteMany({ owner: owner });
+  } else if (response.data.pay_status === "Failed") {
+    await Order.findOneAndUpdate({ tran_id: id }, { status: "FAILED" });
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: "Payment status updated",
+    pay_status: response.data.pay_status,
+  });
+};
+
+// Reorder
+let reOrder = async (req, res) => {
+  let { orderId } = req.body;
+
+  let orderData = await Order.findOne({ _id: orderId });
+  if (!orderData) {
+    return res.status(404).json({
+      success: false,
+      message: "Order not found",
+    });
+  }
+
+  await Promise.all(
+    orderData.products.map(async (item) => {
+      let existingProduct = await Product.findOne({ _id: item.productId._id });
+      if (existingProduct && existingProduct.stock >= item.quantity) {
+        let existingCart = await Cart.findOne({
+          productId: item.productId._id,
+          owner: item.owner,
+        });
+        if (existingCart) {
+          existingCart.quantity = existingCart.quantity + item.quantity;
+          await existingCart.save();
+        } else {
+          let cartItem = new Cart({
+            productId: item.productId._id,
+            quantity: item.quantity,
+            owner: item.owner,
+          });
+          await cartItem.save();
+        }
+      }
+    }),
+  );
+
+  return res.status(200).json({
+    success: true,
+    message: "Order items added to cart",
+  });
+};
+
+// Retry Failed Payment
+let retryPayment = async (req, res) => {
+  let { orderId } = req.params;
+  let owner = req.body?.owner || req.user?._id;
+  let {
+    cus_name,
+    cus_email,
+    cus_add1,
+    cus_add2,
+    cus_city,
+    cus_state,
+    cus_postcode,
+    cus_phone,
+  } = req.body || {};
+
+  let order = await Order.findById(orderId);
+  if (!order) {
+    return res.status(404).json({
+      success: false,
+      message: "Order not found",
+    });
+  }
+
+  if (owner && order.owner.toString() !== owner.toString()) {
+    return res.status(401).json({
+      success: false,
+      message: "You are not authorized to retry this order",
+    });
+  }
+
+  if (order.status !== "FAILED") {
+    return res.status(400).json({
+      success: false,
+      message: "Only FAILED orders can be retried",
+    });
+  }
+
+  const tran_id = `${Date.now()}`;
+
+  try {
+    const paymentData = {
+      store_id: process.env.AAMARPAY_STORE_ID || "aamarpaytest",
+      tran_id: tran_id,
+      success_url:
+        process.env.AAMARPAY_SUCCESS_URL ||
+        "http://www.merchantdomain.com/successpage.html",
+      fail_url:
+        process.env.AAMARPAY_FAIL_URL ||
+        "http://www.merchantdomain.com/failedpage.html",
+      cancel_url:
+        process.env.AAMARPAY_CANCEL_URL ||
+        "http://www.merchantdomain.com/cancelpage.html",
+      amount: order.amount,
+      currency: "BDT",
+      signature_key:
+        process.env.AAMARPAY_SIGNATURE_KEY ||
+        "dbb74894e82415a2f7ff0ec3a97e4183",
+      desc: order.desc || "Order payment retry",
+      cus_name: cus_name || "Customer",
+      cus_email: cus_email || req.user?.email || "customer@example.com",
+      cus_add1: cus_add1 || "Dhaka",
+      cus_add2: cus_add2 || "Dhaka",
+      cus_city: cus_city || "Dhaka",
+      cus_state: cus_state || "Dhaka",
+      cus_postcode: cus_postcode || "1200",
+      cus_country: "Bangladesh",
+      cus_phone: cus_phone || "01700000000",
+      type: "json",
+    };
+
+    const response = await axios.post(
+      "https://sandbox.aamarpay.com/jsonpost.php",
+      paymentData,
+      {
+        headers: {
+          "Content-Type": "application/json",
+        },
+      },
+    );
+
+    order.tran_id = tran_id;
+    order.status = "PENDING";
+    await order.save();
+
+    return res.status(200).json(response.data);
+  } catch (error) {
+    console.error("Retry Payment Error:", error.response?.data || error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Payment retry failed",
+      error: error.response?.data || error.message,
+    });
+  }
+};
+
+module.exports = { paymentController, paymentVerify, reOrder, retryPayment };

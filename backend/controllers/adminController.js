@@ -1,5 +1,7 @@
 let User = require("../models/userSchema");
 let Cat = require("../models/categorySchema");
+let Product = require("../models/productSchema");
+let Cart = require("../models/cartSchema");
 
 // All User
 let allUser = async (req, res) => {
@@ -51,14 +53,31 @@ let deactiveUser = async (req, res) => {
 const deleteUser = async (req, res) => {
   const { id } = req.params;
 
-  const deletedUser = await User.findByIdAndDelete(id);
-
-  if (!deletedUser) {
+  const user = await User.findById(id);
+  if (!user) {
     return res.status(404).json({
       success: false,
       message: "User not found",
     });
   }
+
+  if (user.role === "vendor") {
+    const vendorProducts = await Product.find({ owner: id }).select("_id");
+    const productIds = vendorProducts.map((p) => p._id);
+
+    if (productIds.length > 0) {
+      const cartItem = await Cart.findOne({ productId: { $in: productIds } });
+      if (cartItem) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Cannot delete vendor because one or more of their products are currently in a user's cart",
+        });
+      }
+    }
+  }
+
+  await User.findByIdAndDelete(id);
 
   return res.status(200).json({
     success: true,
@@ -83,7 +102,7 @@ const categoryUpdate = async (req, res) => {
   const { status } = req.body;
 
   const updateCategory = await Cat.findByIdAndUpdate(
-    { id: id },
+    { _id: id },
     { status: status },
     { new: true },
   );

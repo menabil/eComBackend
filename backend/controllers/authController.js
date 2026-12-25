@@ -1,7 +1,6 @@
 const User = require("../models/userSchema");
-// const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-// const passwordRegex =
-//   /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
+const bcrypt = require("bcrypt");
+const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 const jwt = require("jsonwebtoken");
 const {
   verificationEmail,
@@ -10,6 +9,8 @@ const {
 
 // User Registration
 let registrationController = async (req, res) => {
+  let { fullName, email, password, confirmPassword, terms } = req.body;
+
   let existingUser = await User.findOne({ email: email });
   if (existingUser) {
     return res.status(400).json({
@@ -17,7 +18,6 @@ let registrationController = async (req, res) => {
       message: "Email already exist",
     });
   }
-  let { fullName, email, password, confirmPassword, terms } = req.body;
 
   if (!fullName || !email || !password || !confirmPassword || !terms) {
     return res.status(400).json({
@@ -30,13 +30,6 @@ let registrationController = async (req, res) => {
     return res.status(400).json({
       success: false,
       message: "Please enter a valid email",
-    });
-  }
-
-  if (!passwordRegex.test(password)) {
-    return res.status(400).json({
-      success: false,
-      message: "Please enter a valid password",
     });
   }
 
@@ -55,6 +48,8 @@ let registrationController = async (req, res) => {
     password: hash,
     terms: terms,
   });
+
+  await user.save();
 
   let verificationToken = jwt.sign(
     {
@@ -178,7 +173,7 @@ let forgotPassword = async (req, res) => {
     },
     process.env.JWT_VERIFY_SECRET,
     {
-      expiresIn: "3m",
+      expiresIn: "3d",
     },
   );
 
@@ -216,10 +211,43 @@ let resetPassword = async (req, res) => {
   });
 };
 
+// Resend Verification Email
+let resendVerificationEmail = async (req, res) => {
+  let { email } = req.params;
+
+  let existingUser = await User.findOne({ email: email });
+  if (!existingUser) {
+    return res.status(400).json({
+      success: false,
+      message: "Email not found",
+    });
+  }
+
+  let verificationToken = jwt.sign(
+    {
+      _id: existingUser._id,
+      email: existingUser.email,
+      role: existingUser.role,
+    },
+    process.env.JWT_VERIFY_SECRET,
+    {
+      expiresIn: "7d",
+    },
+  );
+
+  verificationEmail(email, verificationToken);
+
+  return res.status(200).json({
+    success: true,
+    message: "Please check your email",
+  });
+};
+
 module.exports = {
   registrationController,
   loginController,
   verifyEmailController,
   forgotPassword,
   resetPassword,
+  resendVerificationEmail,
 };

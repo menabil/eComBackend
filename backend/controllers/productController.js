@@ -1,5 +1,7 @@
+const fs = require("fs");
+const ExcelJS = require("exceljs");
 const Product = require("../models/productSchema");
-const readSheet = require("read-excel-file/node");
+const { readSheet } = require("read-excel-file/node");
 
 // Create Product
 const createProduct = async (req, res) => {
@@ -8,33 +10,44 @@ const createProduct = async (req, res) => {
     description,
     shortDescription,
     price,
-    discount,
-    brand,
+    discountType,
+    discountPrice,
     category,
     subCategory,
     isMain,
     owner,
+    stock,
   } = req.body;
 
-  if (
-    !title ||
-    !description ||
-    !shortDescription ||
-    !price ||
-    !discount ||
-    !brand ||
-    !category ||
-    !subCategory
-  ) {
+  if (!title || !price) {
     return res.status(400).json({
       success: false,
-      message: "Please fill all fields",
+      message: "Please fill all required fields",
     });
+  }
+
+  if (discountType && discountPrice !== undefined) {
+    if (discountType === "percent") {
+      let afterDiscount = (Number(price) * Number(discountPrice)) / 100;
+      if (afterDiscount >= Number(price)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid discount",
+        });
+      }
+    } else if (discountType === "fixed") {
+      if (Number(discountPrice) >= Number(price)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid discount",
+        });
+      }
+    }
   }
 
   let images = [];
 
-  req.files.map((item, index) => {
+  req.files?.map((item, index) => {
     images.push({
       url: item.path,
       isMain: index == isMain ? true : false,
@@ -66,17 +79,18 @@ const createProduct = async (req, res) => {
     description,
     shortDescription,
     price,
-    discount,
-    brand,
+    discountType,
+    discountPrice,
     category,
     subCategory,
     slug,
     sku,
     images,
     owner,
+    stock,
   }).save();
 
-  res.status(201).json({
+  return res.status(201).json({
     success: true,
     message: "Product Created",
     product: product,
@@ -96,6 +110,30 @@ const allProducts = async (req, res) => {
     message: "All products",
     count: allProducts.length,
     product: allProducts,
+  });
+};
+
+// Single Product
+const getSingleProduct = async (req, res) => {
+  let { slug } = req.params;
+
+  let product = await Product.findOne({ slug }).populate([
+    "category",
+    "subCategory",
+    "owner",
+  ]);
+
+  if (!product) {
+    return res.status(404).json({
+      success: false,
+      message: "Product not found",
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: "Single product",
+    product: product,
   });
 };
 
@@ -180,17 +218,15 @@ const schema = {
     type: Number,
   },
   images: {
-    url: {
-      column: "images.url",
-      type: String,
-    },
-    isMain: {
-      column: "images.isMain",
-      type: Boolean,
-    },
+    column: "images.url",
+    type: String,
   },
-  discount: {
-    column: "discount",
+  discountType: {
+    column: "discountType",
+    type: String,
+  },
+  discountPrice: {
+    column: "discountPrice",
     type: Number,
   },
   stock: {
@@ -212,10 +248,16 @@ const schema = {
 };
 
 let bulkProductUpload = async (req, res) => {
-  console.log("hello", req.file);
+  if (!req.file) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload a file",
+    });
+  }
+
   const { objects, errors } = await readSheet(req.file.path, { schema });
 
-  if (errors) {
+  if (errors?.length) {
     return res.status(400).json({
       success: false,
       message: "Please upload valid information",
@@ -225,7 +267,7 @@ let bulkProductUpload = async (req, res) => {
   const products = objects.map((item) => {
     return {
       ...item,
-      slug: product.slug
+      slug: item.slug
         ? item.slug
         : item.title.toLowerCase().split(" ").join("-"),
       sku: item.sku
@@ -240,11 +282,9 @@ let bulkProductUpload = async (req, res) => {
     };
   });
 
-  console.log(products);
-
   await Product.insertMany(products);
 
-  res.status(201).json({
+  return res.status(201).json({
     success: true,
     message: "All product upload successfully",
   });
@@ -283,9 +323,35 @@ const updateProduct = async (req, res) => {
   exProduct.images = images;
 
   await Product.findByIdAndUpdate(id, req.body, { new: true });
-  if (req.body.deleteImage) {
-    exProduct.images[0].isMain = true;
-    exProduct.images.splice(req.body.deleteImage, 1);
+  let indicesToDelete = [];
+  if (Array.isArray(req.body.deleteImages)) {
+    indicesToDelete = req.body.deleteImages.map(Number);
+  } else if (req.body.deleteImage !== undefined) {
+    indicesToDelete = [Number(req.body.deleteImage)];
+  }
+
+  if (indicesToDelete.length > 0) {
+    let sortedIndices = [...new Set(indicesToDelete)]
+      .filter(
+        (idx) => !Number.isNaN(idx) && idx >= 0 && idx < exProduct.images.length,
+      )
+      .sort((a, b) => b - a);
+
+    let mainDeleted = false;
+    for (let idx of sortedIndices) {
+      let img = exProduct.images[idx];
+      if (img?.isMain === true) {
+        mainDeleted = true;
+      }
+      if (img?.url && fs.existsSync(img.url)) {
+        fs.unlinkSync(img.url);
+      }
+      exProduct.images.splice(idx, 1);
+    }
+
+    if (mainDeleted && exProduct.images.length > 0) {
+      exProduct.images[0].isMain = true;
+    }
   }
 
   if (req.body.isMain) {
@@ -303,48 +369,66 @@ const updateProduct = async (req, res) => {
   });
 };
 
-// Single product
-const getSingleProduct = async (req, res) => {
-  try {
-    let { slug } = req.params;
+// Export All Products as Excel
+const exportProductsExcel = async (req, res) => {
+  const products = await Product.find({}).populate([
+    "category",
+    "subCategory",
+    "owner",
+  ]);
 
-    if (!slug) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid Data",
-      });
-    }
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet("Products");
 
-    let singleProduct = await Product.findOne({ slug });
+  worksheet.columns = [
+    { header: "Title", key: "title", width: 25 },
+    { header: "SKU", key: "sku", width: 20 },
+    { header: "Slug", key: "slug", width: 25 },
+    { header: "Price", key: "price", width: 12 },
+    { header: "Discount Type", key: "discountType", width: 15 },
+    { header: "Discount Price", key: "discountPrice", width: 15 },
+    { header: "Stock", key: "stock", width: 10 },
+    { header: "Status", key: "status", width: 12 },
+    { header: "Category", key: "category", width: 20 },
+    { header: "SubCategory", key: "subCategory", width: 20 },
+    { header: "Owner", key: "owner", width: 25 },
+  ];
 
-    if (!singleProduct) {
-      return res.status(404).json({
-        success: false,
-        message: "Product not found",
-      });
-    }
-
-    res.status(200).json({
-      success: true,
-      message: "Single Product",
-      data: singleProduct,
+  products.forEach((item) => {
+    worksheet.addRow({
+      title: item.title,
+      sku: item.sku,
+      slug: item.slug,
+      price: item.price,
+      discountType: item.discountType || "",
+      discountPrice: item.discountPrice || 0,
+      stock: item.stock || 0,
+      status: item.status,
+      category: item.category?.name || "",
+      subCategory: item.subCategory?.name || "",
+      owner: item.owner?.fullName || item.owner?.email || "",
     });
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: `Internal server error : ${error.message}`,
-    });
-  }
+  });
+
+  res.setHeader(
+    "Content-Type",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+  res.setHeader("Content-Disposition", 'attachment; filename="products.xlsx"');
+
+  await workbook.xlsx.write(res);
+  res.end();
 };
 
 module.exports = {
   createProduct,
   allProducts,
+  getSingleProduct,
   deleteProduct,
   categoryWiseProduct,
   subCategoryWiseProduct,
   ownerWiseProduct,
   bulkProductUpload,
   updateProduct,
-  getSingleProduct,
+  exportProductsExcel,
 };

@@ -72,24 +72,24 @@ let createSubCategory = async (req, res) => {
 
 // Get all sub category
 let getAllSubCategory = async (req, res) => {
-  let SubCat = await SubCat.find({}).populate("parentCategory");
+  let subCategories = await SubCat.find({}).populate("parentCategory");
 
   return res.status(200).json({
     success: true,
     message: "All sub category",
-    data: SubCat,
+    data: subCategories,
   });
 };
 
 // Get all category wise sub category
 let getAllCategoryWiseSubCategory = async (req, res) => {
   let { id } = req.params;
-  let SubCat = await SubCat.find({ parentCategory: id });
+  let subCategories = await SubCat.find({ parentCategory: id });
 
   return res.status(200).json({
     success: true,
     message: "All category wise sub category",
-    data: SubCat,
+    data: subCategories,
   });
 };
 

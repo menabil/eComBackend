@@ -16,7 +16,9 @@ const {
   ownerWiseProduct,
   bulkProductUpload,
   updateProduct,
+  exportProductsExcel,
 } = require("../controllers/productController");
+const { createCoupon } = require("../controllers/couponController");
 const upload = require("../utils/imageStorage");
 const router = express.Router();
 
@@ -155,12 +157,29 @@ router.get("/all/user/:id/category", getAllOwnerWiseSubCategory);
  *                   type: string
  *                   format: binary
  *                 description: Upload up to 5 images
- *               name:
+ *               title:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *               shortDescription:
  *                 type: string
  *               price:
  *                 type: number
+ *               discountType:
+ *                 type: string
+ *                 enum: [percent, fixed]
+ *               discountPrice:
+ *                 type: number
+ *               stock:
+ *                 type: number
  *               category:
  *                 type: string
+ *               subCategory:
+ *                 type: string
+ *               owner:
+ *                 type: string
+ *               isMain:
+ *                 type: number
  *     responses:
  *       201:
  *         description: Product created
@@ -308,5 +327,47 @@ router.post("/bulk/product", upload.single("file"), bulkProductUpload);
  *         description: Product updated
  */
 router.post("/update/product/:id", upload.array("photo"), updateProduct);
+
+/**
+ * @swagger
+ * /api/v1/vendor/create/coupon:
+ *   post:
+ *     summary: Create a new coupon
+ *     tags: [Vendor]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               code:
+ *                 type: string
+ *               couponType:
+ *                 type: string
+ *                 enum: [percent, fixed]
+ *               couponAmount:
+ *                 type: number
+ *               minimumAmount:
+ *                 type: number
+ *               owner:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Coupon created
+ */
+router.post("/create/coupon", createCoupon);
+
+/**
+ * @swagger
+ * /api/v1/vendor/export/products:
+ *   get:
+ *     summary: Export all products as Excel (.xlsx)
+ *     tags: [Product]
+ *     responses:
+ *       200:
+ *         description: Excel file download
+ */
+router.get("/export/products", exportProductsExcel);
 
 module.exports = router;

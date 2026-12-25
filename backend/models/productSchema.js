@@ -39,15 +39,12 @@ const productSchema = new Schema(
         },
       },
     ],
-    discountPrice: {
-      type: Number,
-    },
     discountType: {
       type: String,
       enum: ["percent", "fixed"],
     },
-    discountDate: {
-      type: Date,
+    discountPrice: {
+      type: Number,
     },
     stock: {
       type: Number,

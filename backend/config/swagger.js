@@ -1,38 +1,36 @@
-const swaggerUI = require("swagger-ui-express");
-const swaggerJsDoc = require("swagger-jsdoc");
-const path = require("path");
+const swaggerJsdoc = require("swagger-jsdoc");
 
 const options = {
-    definition: {
-        openapi: "3.0.0",
-        info: {
-            title: "api documentation",
-            version: "1.0.0",
-            description: "backend api documentation for all routes",
-        },
-        servers: [
-            {
-                url: "http://localhost:5000",
-            },
-        ],
-        components: {
-            securitySchemes: {
-                bearerAuth: {
-                    type: "http",
-                    scheme: "bearer",
-                    bearerFormat: "JWT",
-                },
-            },
-        },
-        security: [
-            {
-                bearerAuth: [],
-            },
-        ],
+  definition: {
+    openapi: "3.0.0",
+    info: {
+      title: "E-Commerce API Documentation",
+      version: "1.0.0",
+      description:
+        "API documentation for User, Admin, Vendor and Authentication APIs",
     },
-    apis: [path.join(__dirname, "../routes/*.js")], 
+    servers: [
+      {
+        url:
+          process.env.ENVIRONMENT === "development"
+            ? "http://localhost:5000/"
+            : "https://ecommerce2601.onrender.com/",
+        description: "API server",
+      },
+    ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: "http",
+          scheme: "bearer",
+          bearerFormat: "JWT",
+        },
+      },
+    },
+  },
+  apis: ["./routes/*.js"],
 };
 
-const specs = swaggerJsDoc(options);
+const swaggerSpec = swaggerJsdoc(options);
 
-module.exports = { swaggerUI, specs };
+module.exports = swaggerSpec;

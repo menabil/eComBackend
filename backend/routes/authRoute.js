@@ -5,6 +5,7 @@ const {
   verifyEmailController,
   forgotPassword,
   resetPassword,
+  resendVerificationEmail,
 } = require("../controllers/authController");
 const router = express.Router();
 
@@ -90,7 +91,7 @@ router.post("/verify/:token", verifyEmailController);
 
 /**
  * @swagger
- * /api/v1/auth/forget-password:
+ * /api/v1/auth/forgot-password:
  *   post:
  *     summary: request forget password email
  *     tags: [Auth]
@@ -139,5 +140,24 @@ router.post("/forgot-password", forgotPassword);
  *         description: password reset successful
  */
 router.post("/reset-password/:token", resetPassword);
+
+/**
+ * @swagger
+ * /api/v1/auth/resend/verify/{email}:
+ *   post:
+ *     summary: resend verification email
+ *     tags: [Auth]
+ *     security: []
+ *     parameters:
+ *       - in: path
+ *         name: email
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: verification email sent
+ */
+router.post("/resend/verify/:email", resendVerificationEmail);
 
 module.exports = router;

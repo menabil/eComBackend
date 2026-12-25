@@ -76,7 +76,7 @@ router.get("/deactive/user", deactiveUser);
 /**
  * @swagger
  * /api/v1/admin/delete/user/{id}:
- *   delete:
+ *   post:
  *     summary: delete a user
  *     tags: [Admin]
  *     parameters:
